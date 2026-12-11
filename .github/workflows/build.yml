@@ -1,0 +1,182 @@
+name: Android build (reusable)
+
+# Called from each app repo's .github/workflows/build-apk.yml with `secrets: inherit`.
+# The caller must grant `permissions: contents: write` so this can publish the pre-release.
+on:
+  workflow_call:
+    inputs:
+      java-version:
+        description: JDK to build with. Empty = detect from the Gradle files.
+        type: string
+        default: ''
+      test-task:
+        description: Gradle task(s) for unit tests. Empty = skip tests.
+        type: string
+        default: testDebugUnitTest
+      assemble-task:
+        description: Gradle task(s) that build the APKs.
+        type: string
+        default: assembleDebug
+      google-services-path:
+        description: Where to write google-services.json when GOOGLE_SERVICES_JSON_BASE64 is set.
+        type: string
+        default: app/google-services.json
+    secrets:
+      SIGNING_KEYSTORE_BASE64:
+        required: false
+      SIGNING_STORE_PASSWORD:
+        required: false
+      SIGNING_KEY_ALIAS:
+        required: false
+      SIGNING_KEY_PASSWORD:
+        required: false
+      GOOGLE_SERVICES_JSON_BASE64:
+        required: false
+
+# Only here, not in the caller: the same group in both would deadlock.
+concurrency:
+  group: android-ci-${{ github.repository }}-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    env:
+      BRANCH: ${{ github.head_ref || github.ref_name }}
+      # Tag the commit that was built: for PRs that is the head, not the synthetic merge commit.
+      BUILD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+
+      - name: Detect JDK and compileSdk
+        id: detect
+        env:
+          JAVA_OVERRIDE: ${{ inputs.java-version }}
+        run: |
+          files=$(git ls-files | grep -E '(\.gradle(\.kts)?|\.toml)$|^(buildSrc|build-logic)/.*\.kt$' || true)
+          [ -n "$files" ] || { echo "No Gradle files found"; exit 1; }
+          scan() { echo "$files" | xargs grep -hoE "$1" 2>/dev/null | grep -oE '[0-9]+' ; }
+          maxof() { sort -n | tail -1; }
+
+          toolchain=$(scan '(jvmToolchain\(|JavaLanguageVersion\.of\()[[:space:]]*[0-9]+' | maxof)
+          targets=$( { scan 'JavaVersion\.VERSION_(1_)?[0-9]+' | grep -v '^1$'; scan 'JVM_[0-9]+'; scan 'jvmTarget[[:space:]]*=[[:space:]]*"[0-9]+'; } | maxof)
+          # Gradle 8.x/9.x and AGP 8+ need at least JDK 17 to run, whatever the bytecode target.
+          java=$(printf '%s\n' 17 "${toolchain:-0}" "${targets:-0}" | maxof)
+          [ -n "$JAVA_OVERRIDE" ] && java=$JAVA_OVERRIDE
+          jdks=$java
+          if [ -n "$toolchain" ] && [ "$toolchain" != "$java" ]; then jdks=$(printf '%s\n%s' "$toolchain" "$java"); fi
+
+          sdk=$( { scan 'compileSdk(Version)?[[:space:]]*(=|\()?[[:space:]]*"?[0-9]+'; scan 'COMPILE_SDK[[:space:]]*=[[:space:]]*[0-9]+'; } | maxof)
+          minor=$(scan 'compileSdkMinor[[:space:]]*=?[[:space:]]*[0-9]+' | maxof)
+          platform=""
+          if [ -n "$sdk" ]; then platform="android-$sdk"; [ -n "$minor" ] && [ "$minor" != 0 ] && platform="$platform.$minor"; fi
+
+          echo "java=$java" >> "$GITHUB_OUTPUT"
+          { echo "jdks<<EOF"; echo "$jdks"; echo "EOF"; } >> "$GITHUB_OUTPUT"
+          echo "platform=$platform" >> "$GITHUB_OUTPUT"
+          echo "JDK $java (toolchain: ${toolchain:-none}), compile platform: ${platform:-not found, AGP will resolve it}" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: ${{ steps.detect.outputs.jdks }}
+
+      - uses: gradle/actions/setup-gradle@v6
+
+      - name: Android SDK platform and local.properties
+        env:
+          PLATFORM: ${{ steps.detect.outputs.platform }}
+        run: |
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$sdkmanager" --licenses > /dev/null || true
+          if [ -n "$PLATFORM" ] && [ ! -d "$ANDROID_HOME/platforms/$PLATFORM" ]; then
+            "$sdkmanager" --install "platforms;$PLATFORM" > /dev/null
+          fi
+          # A committed local.properties may point sdk.dir at a laptop path; repoint it, keep other keys.
+          if [ -f local.properties ]; then
+            sed -i '/^sdk\.dir=/d' local.properties
+          fi
+          echo "sdk.dir=$ANDROID_HOME" >> local.properties
+
+      - name: Restore google-services.json
+        env:
+          GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+          TARGET: ${{ inputs.google-services-path }}
+        run: |
+          if [ -n "$GOOGLE_SERVICES_JSON_BASE64" ]; then
+            mkdir -p "$(dirname "$TARGET")"
+            echo "$GOOGLE_SERVICES_JSON_BASE64" | base64 -d > "$TARGET"
+            echo "Wrote $TARGET"
+          else
+            echo "No GOOGLE_SERVICES_JSON_BASE64 secret; skipping."
+          fi
+
+      - name: Restore signing keystore
+        env:
+          SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+          SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+        run: |
+          if [ -z "$SIGNING_KEYSTORE_BASE64" ] || [ -z "$SIGNING_STORE_PASSWORD" ] || [ -z "$SIGNING_KEY_ALIAS" ] || [ -z "$SIGNING_KEY_PASSWORD" ]; then
+            echo "::error::Signing secrets missing. Set SIGNING_KEYSTORE_BASE64, SIGNING_STORE_PASSWORD, SIGNING_KEY_ALIAS and SIGNING_KEY_PASSWORD on this repo (android-ci: Provision repo workflow)."
+            exit 1
+          fi
+          ks="$RUNNER_TEMP/signing.jks"
+          echo "$SIGNING_KEYSTORE_BASE64" | base64 -d > "$ks"
+          # The app's Gradle signing config reads these four; without them it falls back to the local debug key.
+          {
+            echo "SIGNING_KEYSTORE_FILE=$ks"
+            echo "SIGNING_STORE_PASSWORD=$SIGNING_STORE_PASSWORD"
+            echo "SIGNING_KEY_ALIAS=$SIGNING_KEY_ALIAS"
+            echo "SIGNING_KEY_PASSWORD=$SIGNING_KEY_PASSWORD"
+          } >> "$GITHUB_ENV"
+
+      - name: Unit tests
+        if: inputs.test-task != ''
+        run: ./gradlew ${{ inputs.test-task }} --stacktrace
+
+      - name: Build APK
+        run: ./gradlew ${{ inputs.assemble-task }} --stacktrace
+
+      - name: Upload test reports on failure
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-reports
+          path: '**/build/reports/tests/'
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Publish pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_NUMBER: ${{ github.run_number }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          # Only installable app APKs: skip test-only modules such as baselineprofile/benchmark.
+          mapfile -t apks < <(find . -path '*/build/outputs/apk/*' -name '*.apk' \
+            -not -path '*/androidTest/*' -not -path '*baselineprofile*' -not -path '*benchmark*' | sort)
+          [ ${#apks[@]} -gt 0 ] || { echo "::error::No APK found under */build/outputs/apk/"; exit 1; }
+
+          safe=$(echo "$BRANCH" | sed 's/[^A-Za-z0-9._-]/-/g')
+          tag="build-$safe-$RUN_NUMBER"
+          gh release create "$tag" "${apks[@]}" --repo "$GITHUB_REPOSITORY" \
+            --prerelease --target "$BUILD_SHA" --title "Build $safe #$RUN_NUMBER" \
+            --notes "Branch \`$BRANCH\`, commit $BUILD_SHA. [Run]($RUN_URL)"
+
+          # Keep only the newest pre-release per branch.
+          gh release list --repo "$GITHUB_REPOSITORY" --limit 200 --json tagName,isPrerelease \
+            --jq ".[] | select(.isPrerelease) | .tagName" \
+            | grep -E "^build-${safe//./\\.}-[0-9]+$" | grep -vx "$tag" \
+            | while read -r old; do
+                gh release delete "$old" --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag
+              done
+
+          url="${{ github.server_url }}/$GITHUB_REPOSITORY/releases/tag/$tag"
+          echo "APK: $url" | tee -a "$GITHUB_STEP_SUMMARY"

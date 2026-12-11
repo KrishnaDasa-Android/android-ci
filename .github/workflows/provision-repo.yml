@@ -1,0 +1,32 @@
+name: Provision repo
+
+# Phone-friendly replacement for scripts/set-signing-secrets.sh: copies the signing secrets stored on
+# android-ci to another org repo and creates its "build" label. Needs the ORG_ADMIN_TOKEN secret on
+# android-ci: a fine-grained token for KrishnaDasa-Android, all repositories, with
+# Secrets: read and write, Issues: read and write, Metadata: read.
+on:
+  workflow_dispatch:
+    inputs:
+      repo:
+        description: Repo name in KrishnaDasa-Android (e.g. MyNewApp)
+        required: true
+
+jobs:
+  provision:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Set secrets and label
+        env:
+          GH_TOKEN: ${{ secrets.ORG_ADMIN_TOKEN }}
+          REPO: KrishnaDasa-Android/${{ inputs.repo }}
+          SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+          SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+        run: |
+          [ -n "$GH_TOKEN" ] || { echo "::error::Add the ORG_ADMIN_TOKEN secret to android-ci first."; exit 1; }
+          for name in SIGNING_KEYSTORE_BASE64 SIGNING_STORE_PASSWORD SIGNING_KEY_ALIAS SIGNING_KEY_PASSWORD; do
+            printf '%s' "${!name}" | gh secret set "$name" -R "$REPO"
+          done
+          gh label create build -R "$REPO" --color 0E8A16 --description "Build a signed debug APK" --force
+          echo "Provisioned $REPO" >> "$GITHUB_STEP_SUMMARY"

@@ -1,0 +1,17 @@
+name: Build APK
+
+# Manual only, to save Actions minutes: run it from the Actions tab (or `gh workflow run build-apk.yml --ref <branch>`),
+# or add the "build" label to a pull request. Pushes never build.
+on:
+  workflow_dispatch:
+  pull_request:
+    types: [labeled]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'build'
+    uses: KrishnaDasa-Android/android-ci/.github/workflows/build.yml@main
+    secrets: inherit
