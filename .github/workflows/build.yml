@@ -17,8 +17,12 @@ on:
         description: Gradle task(s) that build the APKs.
         type: string
         default: assembleDebug
+      working-directory:
+        description: Folder holding the Gradle project, for monorepos (e.g. AndroidApp). Default = repo root.
+        type: string
+        default: '.'
       google-services-path:
-        description: Where to write google-services.json when GOOGLE_SERVICES_JSON_BASE64 is set.
+        description: Where to write google-services.json when GOOGLE_SERVICES_JSON_BASE64 is set (relative to working-directory).
         type: string
         default: app/google-services.json
     secrets:
@@ -44,6 +48,9 @@ jobs:
     timeout-minutes: 60
     permissions:
       contents: write
+    defaults:
+      run:
+        working-directory: ${{ inputs.working-directory }}
     env:
       BRANCH: ${{ github.head_ref || github.ref_name }}
       # Tag the commit that was built: for PRs that is the head, not the synthetic merge commit.
