@@ -1,20 +1,50 @@
 # ci
 
-Shared, manually triggered APK builds for KrishnaDasa-Android repos.
+One shared build system for all my Android apps: `KrishnaDasa-Android` org or `bharat1320`, public or private.
+It makes signed debug APKs only. Every APK, from the cloud or a Mac, has the same signing key, so updates install over
+each other.
 
-- `.github/workflows/build.yml`: the reusable workflow. It reads the JDK and compileSdk from the caller's Gradle
-  files, runs unit tests and `assembleDebug` signed with the shared key, then publishes the APK as a
-  pre-release `build-<branch>-<run>.<attempt>`. Older pre-releases from that branch are deleted.
-  Apps need no signing code: the key is passed through AGP's `android.injected.signing.*` properties, and the
-  build fails if any APK ends up with a different certificate. Apps with flavors must set `test-task`
-  (e.g. `testFreeDebugUnitTest`), because Gradle has no `testDebugUnitTest` for them.
-- `templates/build-apk.yml`: the caller workflow. Copy it to `.github/workflows/` in each app repo.
-  It runs from the Actions tab, `gh workflow run build-apk.yml --ref <branch>`, or when the `build`
-  label is added to a PR.
-- `.github/workflows/provision-repo.yml`: run it from the Actions tab with a repo name. It copies the
-  SIGNING_* secrets into that repo and creates the `build` label. It needs the `ORG_ADMIN_TOKEN` secret.
-- `scripts/set-signing-secrets.sh`: the same thing run from a computer that has the keystore.
-- `docs/cloud-setup.md`: the Claude Code cloud environment (network, env vars, setup script).
+| Build | How | Release |
+|---|---|---|
+| Cloud | Actions > **Build APK** > Run workflow, `gh workflow run build-apk.yml --ref <branch>`, or add the `build` label to a PR | `build-<branch>-<run>.<attempt>` |
+| Mac | `scripts/mac-apk.sh`, run inside the app repo | `mac-<branch>-<timestamp>` |
 
-Secrets are set per repo because GitHub Free doesn't pass org secrets to private repos.
-Optional per-repo secret: `GOOGLE_SERVICES_JSON_BASE64`.
+Both run the unit tests first and keep only the newest release of each kind per branch. Pushes never build.
+
+## Connect an app
+On the Mac, inside the app repo, run `scripts/connect-app.sh`. It opens a PR with the workflow and the CLAUDE.md build
+commands, sets the signing secrets and creates the `build` label. Merge the PR to turn on cloud builds. It is safe to run
+again. **APKs of a public repo are public**, so it asks first.
+
+Without the Mac (org repos only): copy `templates/build-apk.yml` to `.github/workflows/`, then run
+Actions > **Provision repo** here with the repo name. That needs the `ORG_ADMIN_TOKEN` secret, described in
+`.github/workflows/provision-repo.yml`.
+
+## New app
+1. Create a private repo from `KrishnaDasa-Android/android-template` ("Use this template").
+2. Run `scripts/connect-app.sh` in it, or **Provision repo** from a phone.
+
+## App settings
+Apps need no signing code in Gradle: the key is passed through AGP's `android.injected.signing.*` properties, and a build
+fails if any APK has a different certificate. `connect-app.sh` fills in these inputs of `build-apk.yml` when needed:
+
+| Input | When |
+|---|---|
+| `working-directory` | The Gradle project is in a subfolder |
+| `test-task` | The app has flavors, which have no `testDebugUnitTest` (e.g. `testFreeDebugUnitTest`), or `''` to skip tests |
+| `assemble-task` | Something other than `assembleDebug` |
+| `java-version` | The detected JDK is wrong |
+| `google-services-path` | `google-services.json` is not in `app/` |
+
+If the app needs `google-services.json` and it isn't committed, store it as the `GOOGLE_SERVICES_JSON_BASE64` secret.
+Mac builds use the local file.
+
+## Files
+- `.github/workflows/build.yml`: the reusable cloud build that every app calls.
+- `templates/build-apk.yml`: the caller workflow that goes into each app.
+- `scripts/set-signing-secrets.sh`: sets only the secrets and label, for one or more repos. Secrets are per repo because
+  GitHub Free doesn't pass org secrets to private repos.
+- `scripts/install-global-rule.sh`: adds the Android rule to `~/.claude/CLAUDE.md` on a computer.
+- `docs/cloud-setup.md`: the Claude Code cloud environment, with the cloud version of that rule.
+
+The keystore lives only in `~/KrishnaDasa-Android-signing` on the Mac and in GitHub secrets. Never commit it.

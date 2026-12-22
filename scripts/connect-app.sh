@@ -36,9 +36,14 @@ trap cleanup EXIT
 git worktree add --quiet --detach "$tmp/app" "refs/remotes/origin/$base"
 cd "$tmp/app"
 
-gdir=${GRADLE_DIR:-$(find_gradle_dir "$tmp/app")}
-[ -f "$gdir/gradlew" ] || die "No gradlew in '$gdir' on '$base'."
-gradle_files() { git ls-files -- "$gdir" | grep -E '\.gradle(\.kts)?$'; }
+wf=.github/workflows/build-apk.yml
+if grep -q 'KrishnaDasa-Android/ci/' "$wf" 2>/dev/null && [ -z "$(git ls-files -- gradlew '*/gradlew')" ]; then
+  gdir=''  # Fresh from android-template: it has the workflow, but no Gradle project yet.
+else
+  gdir=${GRADLE_DIR:-$(find_gradle_dir "$tmp/app")}
+  [ -f "$gdir/gradlew" ] || die "No gradlew in '$gdir' on '$base'."
+fi
+gradle_files() { [ -z "$gdir" ] || git ls-files -- "$gdir" | grep -E '\.gradle(\.kts)?$'; }
 
 # Google Services: which module uses the plugin, if any. The root file only declares it ("apply false").
 gs_module=''
@@ -51,7 +56,6 @@ done < <(gradle_files)
 gs_path=''
 if [ -n "$gs_module" ]; then gs_path="$gs_module/google-services.json"; [ "$gdir" = . ] || gs_path=${gs_path#"$gdir"/}; fi
 
-wf=.github/workflows/build-apk.yml
 if grep -q 'KrishnaDasa-Android/ci/' "$wf" 2>/dev/null; then
   echo "build-apk.yml: already connected on '$base'."
 else
@@ -94,7 +98,7 @@ fi
 
 git add .github/workflows/build-apk.yml CLAUDE.md
 # CI runs ./gradlew, which needs the executable bit.
-git update-index --chmod=+x "$gdir/gradlew"
+[ -z "$gdir" ] || git update-index --chmod=+x "$gdir/gradlew"
 
 echo "Setting the signing secrets and build label on $slug..."
 "$here/set-signing-secrets.sh" "$signing_dir" "$slug"

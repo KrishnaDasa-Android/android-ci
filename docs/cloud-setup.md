@@ -1,6 +1,6 @@
 # Claude Code cloud environment for Android
 
-Use one environment for all KrishnaDasa-Android repos. To set it up, open claude.ai/code, use the environment
+Use one environment for all Android repos. To set it up, open claude.ai/code, use the environment
 selector under the message box, then Add (or edit) environment. Fill in the three fields below.
 
 The VM runs Ubuntu 24.04 (x86_64), and the setup script runs as root. Its result is snapshotted and reused, as long as
@@ -40,19 +40,40 @@ GRADLE_OPTS=-Dorg.gradle.daemon=false -Dorg.gradle.workers.max=4
   The image also ships JDK 21. To build with 21 instead, point `JAVA_HOME` at it.
 - **No daemon:** a Gradle daemon doesn't survive between commands in a session, so turning it off avoids stale
   daemons holding memory.
-- **No secrets needed:** builds in a session sign with the default debug key, because the `SIGNING_*` variables
-  are only set in CI. Don't put the keystore or its passwords here.
+- **No secrets needed:** builds in a session sign with the default debug key; only CI has the shared key. Don't put the
+  keystore or its passwords here.
 
 ## 3. Setup script
+
+It writes the Android rule to `~/.claude/CLAUDE.md`, then installs the JDK and SDK.
 
 ```bash
 #!/usr/bin/env bash
 # Android build toolchain for Claude Code cloud sessions (Ubuntu 24.04, runs as root).
 set -euo pipefail
 
+# The Android rule for every session. Only the part between the markers is replaced; the rest of the file is kept.
+rules="$HOME/.claude/CLAUDE.md"
+mkdir -p "$(dirname "$rules")"; touch "$rules"
+sed -i '/<!-- android-ci:start -->/,/<!-- android-ci:end -->/d' "$rules"
+cat >> "$rules" <<'RULE'
+<!-- android-ci:start -->
+Every Android project uses KrishnaDasa-Android/ci for builds. At the start of work, check for
+.github/workflows/build-apk.yml. If it is missing, tell me and offer a PR that adds it from templates/build-apk.yml in
+KrishnaDasa-Android/ci (public), with `working-directory` if the Gradle project is in a subfolder. Create new Android
+repos as private in the KrishnaDasa-Android org from android-template unless I say otherwise, and connect them before
+writing features. Never write a separate build workflow.
+- "cloud build" = push the branch, run build-apk.yml on it, wait for the run, and give me the release link.
+- "mac build" needs my Mac: tell me to ask for it in a session there.
+- If a build fails with "Signing secrets missing", tell me to run "Provision repo" in KrishnaDasa-Android/ci > Actions
+  with the repo name. That only works for org repos; for a bharat1320 repo, tell me to run connect-app.sh on my Mac.
+  Never ask for the keystore or its passwords, and never put them in a cloud session.
+<!-- android-ci:end -->
+RULE
+
 SDK=/opt/android-sdk
 CMDLINE_TOOLS_ZIP=commandlinetools-linux-17093898_latest.zip
-# Platforms and build-tools used by the org's repos (MyExplorer: 37.2 / 37.0.0, PadmaniTally and Window: 35).
+# Platforms and build-tools used by the org's repos (MyExplorer: 37.2 / 37.0.0, TallyView and Window: 35).
 # Add a line when a repo moves to a new compileSdk; AGP would also download a missing one on first build.
 PACKAGES=(
   "platform-tools"
@@ -136,7 +157,4 @@ ls "$SDK/platforms" "$SDK/build-tools"
 
 ## New app repo
 
-1. On GitHub, create the repo from `KrishnaDasa-Android/android-template` ("Use this template").
-2. In the `ci` repo, go to Actions > **Provision repo** > Run workflow, and enter the repo name. This needs the
-   `ORG_ADMIN_TOKEN` secret on `ci`; see the comment in `.github/workflows/provision-repo.yml`. From a computer,
-   `scripts/set-signing-secrets.sh <keystore-dir> KrishnaDasa-Android/<repo>` does the same.
+See [New app](../README.md#new-app) in the README.
