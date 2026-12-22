@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://api.github.com; base-uri 'none'; form-action 'none'">
+<!-- The relay's address (relay/worker.js), for "Log in with GitHub". Also add it to connect-src above. -->
+<meta name="relay" content="">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#0d1117">
+<title>Builds</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header>
+  <h1>Builds</h1>
+  <button id="refresh" class="quiet" hidden>Refresh</button>
+  <button id="account" class="quiet" hidden>Accounts</button>
+</header>
+
+<main>
+  <p id="status" role="status"></p>
+
+  <section id="login" hidden>
+    <h2>Sign in to GitHub</h2>
+    <p>Your sign-in is saved only on this device.</p>
+    <div id="device" hidden>
+      <button id="github-login" type="button">Log in with GitHub</button>
+      <div id="device-code" hidden>
+        <p>Enter this code on GitHub and approve:</p>
+        <p id="user-code"></p>
+        <div class="actions">
+          <button id="copy-code" type="button" class="quiet">Copy code</button>
+          <a id="verify" class="button" target="_blank" rel="noopener">Open GitHub</a>
+        </div>
+        <button id="cancel-login" type="button" class="quiet">Cancel</button>
+      </div>
+    </div>
+    <details id="token-login">
+      <summary>Use a token instead</summary>
+      <ol>
+        <li>Create a fine-grained token:
+          <a id="new-org" target="_blank" rel="noopener">for KrishnaDasa-Android</a> or
+          <a id="new-user" target="_blank" rel="noopener">for your own account</a>.</li>
+        <li>Under <b>Repository access</b> choose <b>All repositories</b>. Keep <b>Actions: Read and write</b> and
+          <b>Contents: Read-only</b>.</li>
+        <li>Generate it, copy it and paste it here.</li>
+      </ol>
+      <form id="token-form">
+        <input id="token" type="password" placeholder="github_pat_…" autocomplete="off" spellcheck="false" required>
+        <button type="submit">Sign in</button>
+      </form>
+      <p class="note">A fine-grained token covers one owner. To see both accounts, add one token for each.</p>
+    </details>
+    <ul id="accounts"></ul>
+    <button id="close-login" class="quiet" hidden>Back to projects</button>
+  </section>
+
+  <section id="projects"></section>
+</main>
+<script src="app.js"></script>
+</body>
+</html>

@@ -11,6 +11,21 @@ each other.
 
 Both run the unit tests first and keep only the newest release of each kind per branch. Pushes never build.
 
+## Builds app
+<https://krishnadasa-android.github.io/ci/app/> lists every repo that has `build-apk.yml`, with a **Build APK** button
+and its releases. It is a web page that installs on Android: in Chrome, open it, then menu > **Add to Home screen** >
+**Install**. Sign in with **Log in with GitHub** (once the relay below is set up), or paste a token.
+
+To set up the login (once):
+1. [Register an OAuth app](https://github.com/organizations/KrishnaDasa-Android/settings/applications/new): any name,
+   `https://krishnadasa-android.github.io/ci/app/` in both URL fields, **Enable Device Flow** ticked. No client secret.
+2. In your Cloudflare account, create a Worker, replace its code with `relay/worker.js` and add the variable `CLIENT_ID`.
+3. Put the Worker's address in `docs/app/index.html`: the `relay` meta tag and `connect-src`.
+
+The login can read and write all your repos (GitHub's `repo` scope). Revoke it in GitHub > Settings > Applications.
+
+It is served by GitHub Pages: Settings > Pages > Deploy from a branch > `main`, folder `/docs`.
+
 ## Connect an app
 On the Mac, inside the app repo, run `scripts/connect-app.sh`. It opens a PR with the workflow and the CLAUDE.md build
 commands, sets the signing secrets and creates the `build` label. Merge the PR to turn on cloud builds. It is safe to run
@@ -45,6 +60,8 @@ Mac builds use the local file.
 - `scripts/set-signing-secrets.sh`: sets only the secrets and label, for one or more repos. Secrets are per repo because
   GitHub Free doesn't pass org secrets to private repos.
 - `scripts/install-global-rule.sh`: adds the Android rule to `~/.claude/CLAUDE.md` on a computer.
+- `docs/app/`: the Builds app.
+- `relay/worker.js`: the Cloudflare Worker for its GitHub login.
 - `docs/cloud-setup.md`: the Claude Code cloud environment, with the cloud version of that rule.
 
 The keystore lives only in `~/KrishnaDasa-Android-signing` on the Mac and in GitHub secrets. Never commit it.
