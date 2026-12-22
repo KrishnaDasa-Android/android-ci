@@ -1,6 +1,6 @@
 name: Android build (reusable)
 
-# Called from each app repo's .github/workflows/build-apk.yml with `secrets: inherit`.
+# Called from each app repo's .github/workflows/build-apk.yml passing each secret by name (see templates/build-apk.yml).
 # The caller must grant `permissions: contents: write` so this can publish the pre-release.
 on:
   workflow_call:
@@ -39,7 +39,7 @@ on:
 
 # Only here, not in the caller: the same group in both would deadlock.
 concurrency:
-  group: android-ci-${{ github.repository }}-${{ github.head_ref || github.ref_name }}
+  group: ci-${{ github.repository }}-${{ github.head_ref || github.ref_name }}
   cancel-in-progress: true
 
 jobs:
@@ -131,7 +131,7 @@ jobs:
           SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
         run: |
           if [ -z "$SIGNING_KEYSTORE_BASE64" ] || [ -z "$SIGNING_STORE_PASSWORD" ] || [ -z "$SIGNING_KEY_ALIAS" ] || [ -z "$SIGNING_KEY_PASSWORD" ]; then
-            echo "::error::Signing secrets missing. Set SIGNING_KEYSTORE_BASE64, SIGNING_STORE_PASSWORD, SIGNING_KEY_ALIAS and SIGNING_KEY_PASSWORD on this repo (android-ci: Provision repo workflow)."
+            echo "::error::Signing secrets missing. Set SIGNING_KEYSTORE_BASE64, SIGNING_STORE_PASSWORD, SIGNING_KEY_ALIAS and SIGNING_KEY_PASSWORD on this repo (ci: Provision repo workflow)."
             exit 1
           fi
           ks="$RUNNER_TEMP/signing.jks"

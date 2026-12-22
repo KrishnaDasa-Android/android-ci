@@ -1,8 +1,8 @@
 name: Provision repo
 
 # Phone-friendly replacement for scripts/set-signing-secrets.sh: copies the signing secrets stored on
-# android-ci to another org repo and creates its "build" label. Needs the ORG_ADMIN_TOKEN secret on
-# android-ci: a fine-grained token for KrishnaDasa-Android, all repositories, with
+# ci to another org repo and creates its "build" label. Needs the ORG_ADMIN_TOKEN secret on
+# ci: a fine-grained token for KrishnaDasa-Android, all repositories, with
 # Secrets: read and write, Issues: read and write, Metadata: read.
 on:
   workflow_dispatch:
@@ -24,7 +24,7 @@ jobs:
           SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
           SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
         run: |
-          [ -n "$GH_TOKEN" ] || { echo "::error::Add the ORG_ADMIN_TOKEN secret to android-ci first."; exit 1; }
+          [ -n "$GH_TOKEN" ] || { echo "::error::Add the ORG_ADMIN_TOKEN secret to ci first."; exit 1; }
           for name in SIGNING_KEYSTORE_BASE64 SIGNING_STORE_PASSWORD SIGNING_KEY_ALIAS SIGNING_KEY_PASSWORD; do
             printf '%s' "${!name}" | gh secret set "$name" -R "$REPO"
           done

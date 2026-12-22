@@ -13,5 +13,11 @@ permissions:
 jobs:
   build:
     if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'build'
-    uses: KrishnaDasa-Android/android-ci/.github/workflows/build.yml@main
-    secrets: inherit
+    uses: KrishnaDasa-Android/ci/.github/workflows/build.yml@main
+    # By name, not "inherit": inherit only works inside one org, and personal-account repos call this too.
+    secrets:
+      SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+      SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+      SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+      SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+      GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
