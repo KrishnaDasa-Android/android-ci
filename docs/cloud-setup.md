@@ -34,14 +34,14 @@ ANDROID_HOME=/opt/android-sdk
 ANDROID_SDK_ROOT=/opt/android-sdk
 ```
 
-- **JDK:** Gradle runs on the image's JDK 21. The setup script also installs JDK 17, which CI uses. To build with 17
-  in a session, run `export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64` first.
+- **JDK:** Gradle runs on the image's JDK 21. The setup script also installs 17, which CI uses, and 25, which
+  MyExplorer's Gradle daemon asks for. To build with 17 in a session, run `export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64` first.
 - **No secrets needed:** builds in a session sign with the default debug key; only CI has the shared key. Don't put the
   keystore or its passwords here.
 
 ## 3. Setup script
 
-It writes the Android rule to `~/.claude/CLAUDE.md`, then installs the JDK and SDK. Keep it under about 3.7 KB: a Claude
+It writes the Android rule to `~/.claude/CLAUDE.md`, then installs the JDK and SDK. Keep it under about 3.8 KB: a Claude
 session can't save a longer one for you.
 
 `PACKAGES` covers the org's repos (MyExplorer: 37.2 / 37.0.0, TallyView and Window: 35). Add an entry when a repo moves
@@ -76,8 +76,9 @@ PACKAGES=(platform-tools "platforms;android-35" "platforms;android-36" "platform
 
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
-apt-get install -y -qq openjdk-17-jdk-headless unzip curl ca-certificates >/dev/null
-export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
+apt-get install -y -qq openjdk-{17,21,25}-jdk-headless unzip curl ca-certificates >/dev/null
+for t in java javac; do update-alternatives --set $t /usr/lib/jvm/java-21-openjdk-amd64/bin/$t; done
+export JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64
 
 # Java ignores HTTPS_PROXY, so give Gradle and sdkmanager the proxy
 cat > /usr/local/bin/android-proxy-sync <<'SYNC'
@@ -123,7 +124,6 @@ yes | "$sdkmanager" --sdk_root="$SDK" $opts --licenses >/dev/null || true
 "$sdkmanager" --sdk_root="$SDK" $opts --install "${PACKAGES[@]}" >/dev/null
 
 echo "Android toolchain ready: $("$JAVA_HOME/bin/java" -version 2>&1 | head -1), SDK at $SDK"
-ls "$SDK/platforms" "$SDK/build-tools"
 ```
 
 ## In a session
