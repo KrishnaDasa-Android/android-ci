@@ -23,7 +23,12 @@ small { display: block; color: var(--dim); }
 article, #login { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; margin-bottom: 12px; }
 button, select, input { font: inherit; min-height: 44px; border-radius: 8px; border: 1px solid var(--line); padding: 0 14px; }
 select, input { background: var(--bg); color: var(--text); min-width: 0; }
-button { background: var(--go); border-color: transparent; color: #fff; font-weight: 600; cursor: pointer; }
+button, .button { background: var(--go); border-color: transparent; color: #fff; font-weight: 600; cursor: pointer; }
+.button { display: flex; align-items: center; justify-content: center; flex: 1; min-height: 44px; border-radius: 8px; }
+#github-login { width: 100%; }
+#user-code { font: 700 2rem monospace; letter-spacing: .1em; text-align: center; margin: 8px 0; }
+#cancel-login { width: 100%; margin-top: 8px; }
+summary { cursor: pointer; padding: 12px 0; color: var(--link); }
 button:disabled { opacity: .5; cursor: default; }
 button.quiet { background: transparent; border-color: var(--line); color: var(--text); font-weight: 400; }
 .actions, #token-form { display: flex; gap: 8px; margin-top: 12px; }

@@ -2,7 +2,9 @@
 
 const API = 'https://api.github.com';
 const WORKFLOW = 'build-apk.yml';
-const STORE = 'builds.accounts'; // [{login, token}]
+const STORE = 'builds.accounts'; // [{login, token, device}]
+const PENDING = 'builds.pending'; // a device login waiting for approval
+const RELAY = document.querySelector('meta[name=relay]').content.replace(/\/$/, '');
 
 const $ = (id) => document.getElementById(id);
 
@@ -225,6 +227,82 @@ async function showProjects() {
   $('status').textContent = errors.join('\n');
 }
 
+// Device login: show a code, then ask until it is approved on GitHub.
+let pollTimer;
+let pollTurn = 0;
+
+async function relay(path, fields = {}) {
+  const res = await fetch(RELAY + path, { method: 'POST', body: new URLSearchParams(fields) });
+  return res.json();
+}
+
+function endDeviceLogin(message = '') {
+  clearTimeout(pollTimer);
+  pollTurn++;
+  localStorage.removeItem(PENDING);
+  $('device-code').hidden = true;
+  $('github-login').hidden = false;
+  $('github-login').disabled = false;
+  $('status').textContent = message;
+}
+
+// Kept in storage because Android may close the app while GitHub is open.
+function awaitApproval(pending) {
+  clearTimeout(pollTimer);
+  const turn = ++pollTurn;
+  localStorage.setItem(PENDING, JSON.stringify(pending));
+  $('github-login').hidden = true;
+  $('device-code').hidden = false;
+  $('user-code').textContent = pending.userCode;
+  $('verify').href = pending.verifyUrl;
+  let interval = pending.interval;
+
+  const poll = async () => {
+    let answer = {};
+    try {
+      answer = await relay('/token', { device_code: pending.deviceCode });
+    } catch { /* offline for a moment: try again */ }
+    if (turn !== pollTurn) return;
+    if (answer.access_token) {
+      try {
+        const { login } = await gh(answer.access_token, '/user');
+        const others = loadAccounts().filter((a) => !(a.device && a.login === login));
+        saveAccounts([...others, { login, token: answer.access_token, device: true }]);
+        endDeviceLogin();
+        return showProjects();
+      } catch (e) {
+        return endDeviceLogin(`Can't sign in: ${e.message}`);
+      }
+    }
+    if (answer.error === 'slow_down') interval = answer.interval || interval + 5;
+    else if (answer.error === 'access_denied') return endDeviceLogin('Login was cancelled on GitHub.');
+    else if (answer.error && answer.error !== 'authorization_pending') return endDeviceLogin(`Login failed (${answer.error}). Try again.`);
+    if (Date.now() > pending.expires) return endDeviceLogin('The code expired. Try again.');
+    pollTimer = setTimeout(poll, interval * 1000);
+  };
+  pollTimer = setTimeout(poll, interval * 1000);
+}
+
+$('github-login').addEventListener('click', async () => {
+  $('github-login').disabled = true;
+  $('status').textContent = '';
+  try {
+    const code = await relay('/code');
+    if (!code.device_code) throw new Error(code.error_description || code.error || 'no code received');
+    awaitApproval({
+      deviceCode: code.device_code,
+      userCode: code.user_code,
+      verifyUrl: code.verification_uri,
+      interval: code.interval || 5,
+      expires: Date.now() + code.expires_in * 1000,
+    });
+  } catch (e) {
+    endDeviceLogin(`Can't start the login: ${e.message}`);
+  }
+});
+$('cancel-login').addEventListener('click', () => endDeviceLogin());
+$('copy-code').addEventListener('click', () => navigator.clipboard.writeText($('user-code').textContent));
+
 function showLogin() {
   const accounts = loadAccounts();
   loading++;
@@ -272,4 +350,14 @@ $('refresh').addEventListener('click', showProjects);
 $('close-login').addEventListener('click', showProjects);
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
-showProjects();
+$('device').hidden = !RELAY;
+$('token-login').open = !RELAY;
+
+let pending = null;
+try { pending = JSON.parse(localStorage.getItem(PENDING)); } catch { /* ignore a damaged entry */ }
+if (RELAY && pending && Date.now() < pending.expires) {
+  showLogin();
+  awaitApproval(pending);
+} else {
+  showProjects();
+}
