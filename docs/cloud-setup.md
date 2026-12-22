@@ -32,27 +32,26 @@ downloads.gradle.org
 ```
 ANDROID_HOME=/opt/android-sdk
 ANDROID_SDK_ROOT=/opt/android-sdk
-JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
-GRADLE_OPTS=-Dorg.gradle.daemon=false -Dorg.gradle.workers.max=4
 ```
 
-- **JDK 17:** CI detects JDK 17 for every current repo; it is the minimum that Gradle 8.x/9.x and AGP 8+ run on.
-  The image also ships JDK 21. To build with 21 instead, point `JAVA_HOME` at it.
-- **No daemon:** a Gradle daemon doesn't survive between commands in a session, so turning it off avoids stale
-  daemons holding memory.
+- **JDK:** Gradle runs on the image's JDK 21. The setup script also installs JDK 17, which CI uses. To build with 17
+  in a session, run `export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64` first.
 - **No secrets needed:** builds in a session sign with the default debug key; only CI has the shared key. Don't put the
   keystore or its passwords here.
 
 ## 3. Setup script
 
-It writes the Android rule to `~/.claude/CLAUDE.md`, then installs the JDK and SDK.
+It writes the Android rule to `~/.claude/CLAUDE.md`, then installs the JDK and SDK. Keep it under about 3.7 KB: a Claude
+session can't save a longer one for you.
+
+`PACKAGES` covers the org's repos (MyExplorer: 37.2 / 37.0.0, TallyView and Window: 35). Add an entry when a repo moves
+to a new compileSdk; AGP would also download a missing one on first build.
 
 ```bash
 #!/usr/bin/env bash
-# Android build toolchain for Claude Code cloud sessions (Ubuntu 24.04, runs as root).
 set -euo pipefail
 
-# The Android rule for every session. Only the part between the markers is replaced; the rest of the file is kept.
+# Android rule: replaces only the part between the markers
 rules="$HOME/.claude/CLAUDE.md"
 mkdir -p "$(dirname "$rules")"; touch "$rules"
 sed -i '/<!-- android-ci:start -->/,/<!-- android-ci:end -->/d' "$rules"
@@ -72,26 +71,15 @@ writing features. Never write a separate build workflow.
 RULE
 
 SDK=/opt/android-sdk
-CMDLINE_TOOLS_ZIP=commandlinetools-linux-17093898_latest.zip
-# Platforms and build-tools used by the org's repos (MyExplorer: 37.2 / 37.0.0, TallyView and Window: 35).
-# Add a line when a repo moves to a new compileSdk; AGP would also download a missing one on first build.
-PACKAGES=(
-  "platform-tools"
-  "platforms;android-35"
-  "platforms;android-36"
-  "platforms;android-37.2"
-  "build-tools;35.0.0"
-  "build-tools;36.0.0"
-  "build-tools;37.0.0"
-)
+PACKAGES=(platform-tools "platforms;android-35" "platforms;android-36" "platforms;android-37.2"
+  "build-tools;35.0.0" "build-tools;36.0.0" "build-tools;37.0.0")
 
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
 apt-get install -y -qq openjdk-17-jdk-headless unzip curl ca-certificates >/dev/null
 export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
 
-# Java ignores HTTPS_PROXY, so pass the sandbox proxy to Gradle and sdkmanager explicitly.
-# Also installed as `android-proxy-sync` in case a later session's proxy differs from the snapshot's.
+# Java ignores HTTPS_PROXY, so give Gradle and sdkmanager the proxy
 cat > /usr/local/bin/android-proxy-sync <<'SYNC'
 #!/usr/bin/env bash
 set -euo pipefail
@@ -105,28 +93,24 @@ creds=""; case "$hostport" in *@*) creds="${hostport%@*}"; hostport="${hostport#
 host="${hostport%:*}"; port="${hostport##*:}"
 nop="$(echo "${NO_PROXY:-${no_proxy:-localhost,127.0.0.1}}" | tr ',' '|')"
 for p in http https; do
-  echo "systemProp.$p.proxyHost=$host" >> "$props"
-  echo "systemProp.$p.proxyPort=$port" >> "$props"
-  echo "systemProp.$p.nonProxyHosts=$nop" >> "$props"
-  if [ -n "$creds" ]; then
-    echo "systemProp.$p.proxyUser=${creds%%:*}" >> "$props"
-    echo "systemProp.$p.proxyPassword=${creds#*:}" >> "$props"
-  fi
-done
+  k="systemProp.$p"
+  printf '%s\n' "$k.proxyHost=$host" "$k.proxyPort=$port" "$k.nonProxyHosts=$nop"
+  [ -z "$creds" ] || printf '%s\n' "$k.proxyUser=${creds%%:*}" "$k.proxyPassword=${creds#*:}"
+done >> "$props"
 echo "Gradle proxy: $host:$port"
 SYNC
 chmod +x /usr/local/bin/android-proxy-sync
 android-proxy-sync
 
-sdk_proxy_opts=""
+opts=""
 if [ -n "${HTTPS_PROXY:-${https_proxy:-}}" ]; then
   hp="${HTTPS_PROXY:-$https_proxy}"; hp="${hp#*://}"; hp="${hp%%/*}"; hp="${hp#*@}"
-  sdk_proxy_opts="--proxy=http --proxy_host=${hp%:*} --proxy_port=${hp##*:}"
+  opts="--proxy=http --proxy_host=${hp%:*} --proxy_port=${hp##*:}"
 fi
 
 if [ ! -x "$SDK/cmdline-tools/latest/bin/sdkmanager" ]; then
   tmp=$(mktemp -d)
-  curl -fsSL "https://dl.google.com/android/repository/$CMDLINE_TOOLS_ZIP" -o "$tmp/tools.zip"
+  curl -fsSL "https://dl.google.com/android/repository/commandlinetools-linux-17093898_latest.zip" -o "$tmp/tools.zip"
   mkdir -p "$SDK/cmdline-tools"
   unzip -q "$tmp/tools.zip" -d "$tmp"
   rm -rf "$SDK/cmdline-tools/latest"
@@ -135,10 +119,8 @@ if [ ! -x "$SDK/cmdline-tools/latest/bin/sdkmanager" ]; then
 fi
 
 sdkmanager="$SDK/cmdline-tools/latest/bin/sdkmanager"
-# shellcheck disable=SC2086
-yes | "$sdkmanager" --sdk_root="$SDK" $sdk_proxy_opts --licenses >/dev/null || true
-# shellcheck disable=SC2086
-"$sdkmanager" --sdk_root="$SDK" $sdk_proxy_opts --install "${PACKAGES[@]}" >/dev/null
+yes | "$sdkmanager" --sdk_root="$SDK" $opts --licenses >/dev/null || true
+"$sdkmanager" --sdk_root="$SDK" $opts --install "${PACKAGES[@]}" >/dev/null
 
 echo "Android toolchain ready: $("$JAVA_HOME/bin/java" -version 2>&1 | head -1), SDK at $SDK"
 ls "$SDK/platforms" "$SDK/build-tools"
