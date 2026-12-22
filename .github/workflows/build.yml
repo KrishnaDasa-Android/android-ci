@@ -134,15 +134,24 @@ jobs:
             echo "::error::Signing secrets missing. Set SIGNING_KEYSTORE_BASE64, SIGNING_STORE_PASSWORD, SIGNING_KEY_ALIAS and SIGNING_KEY_PASSWORD on this repo (ci: Provision repo workflow)."
             exit 1
           fi
+          umask 077
           ks="$RUNNER_TEMP/signing.jks"
           echo "$SIGNING_KEYSTORE_BASE64" | base64 -d > "$ks"
-          # The app's Gradle signing config reads these four; without them it falls back to the local debug key.
+          # AGP signs every variant with these, so apps need no signing code of their own. They go in the user-level
+          # gradle.properties, not -P flags, to stay out of the command line. "Remove signing files" deletes them.
+          esc() { printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/^ /\\ /'; }
+          props="${GRADLE_USER_HOME:-$HOME/.gradle}/gradle.properties"
+          mkdir -p "$(dirname "$props")"
           {
-            echo "SIGNING_KEYSTORE_FILE=$ks"
-            echo "SIGNING_STORE_PASSWORD=$SIGNING_STORE_PASSWORD"
-            echo "SIGNING_KEY_ALIAS=$SIGNING_KEY_ALIAS"
-            echo "SIGNING_KEY_PASSWORD=$SIGNING_KEY_PASSWORD"
-          } >> "$GITHUB_ENV"
+            echo
+            echo "android.injected.signing.store.file=$ks"
+            echo "android.injected.signing.store.password=$(esc "$SIGNING_STORE_PASSWORD")"
+            echo "android.injected.signing.key.alias=$(esc "$SIGNING_KEY_ALIAS")"
+            echo "android.injected.signing.key.password=$(esc "$SIGNING_KEY_PASSWORD")"
+          } >> "$props"
+          # The certificate fingerprint is public (it is in every APK); "Check APK signatures" compares against it.
+          keytool -exportcert -keystore "$ks" -storepass:env SIGNING_STORE_PASSWORD -alias "$SIGNING_KEY_ALIAS" -file "$RUNNER_TEMP/signing.der"
+          echo "SIGNING_CERT_SHA256=$(sha256sum < "$RUNNER_TEMP/signing.der" | cut -d' ' -f1)" >> "$GITHUB_ENV"
 
       - name: Unit tests
         if: inputs.test-task != ''
@@ -150,6 +159,13 @@ jobs:
 
       - name: Build APK
         run: ./gradlew ${{ inputs.assemble-task }} --stacktrace
+
+      - name: Remove signing files
+        if: always()
+        run: |
+          rm -f "$RUNNER_TEMP/signing.jks"
+          props="${GRADLE_USER_HOME:-$HOME/.gradle}/gradle.properties"
+          if [ -f "$props" ]; then sed -i '/^android\.injected\.signing\./d' "$props"; fi
 
       - name: Upload test reports on failure
         if: failure()
@@ -160,27 +176,55 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+      - name: Check APK signatures
+        run: |
+          # Only installable app APKs: skip test-only modules such as baselineprofile/benchmark.
+          find . -path '*/build/outputs/apk/*' -name '*.apk' \
+            -not -path '*/androidTest/*' -not -path '*baselineprofile*' -not -path '*benchmark*' | sort > "$RUNNER_TEMP/apks.txt"
+          [ -s "$RUNNER_TEMP/apks.txt" ] || { echo "::error::No APK found under */build/outputs/apk/"; exit 1; }
+          apksigner=$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          while read -r apk; do
+            certs=$("$apksigner" verify --print-certs "$apk") || { echo "::error::$apk is not signed correctly"; exit 1; }
+            if ! grep -qi "certificate SHA-256 digest: $SIGNING_CERT_SHA256" <<< "$certs"; then
+              echo "::error::$apk is not signed with the shared key"
+              exit 1
+            fi
+            echo "Signed with the shared key ($SIGNING_CERT_SHA256): $apk" | tee -a "$GITHUB_STEP_SUMMARY"
+          done < "$RUNNER_TEMP/apks.txt"
+
       - name: Publish pre-release
         env:
           GH_TOKEN: ${{ github.token }}
           RUN_NUMBER: ${{ github.run_number }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          # Only installable app APKs: skip test-only modules such as baselineprofile/benchmark.
-          mapfile -t apks < <(find . -path '*/build/outputs/apk/*' -name '*.apk' \
-            -not -path '*/androidTest/*' -not -path '*baselineprofile*' -not -path '*benchmark*' | sort)
-          [ ${#apks[@]} -gt 0 ] || { echo "::error::No APK found under */build/outputs/apk/"; exit 1; }
+          mapfile -t apks < "$RUNNER_TEMP/apks.txt"
+          # A release can't hold two files of one name, e.g. phone/app and tv/app both building app-debug.apk.
+          for i in "${!apks[@]}"; do
+            name=${apks[i]##*/}
+            if [ "$(printf '%s\n' "${apks[@]##*/}" | grep -cxF "$name")" -gt 1 ]; then
+              module=${apks[i]#./}; module=${module%%/build/outputs/*}
+              cp "${apks[i]}" "$RUNNER_TEMP/${module//\//-}-$name"
+              renamed+=("$RUNNER_TEMP/${module//\//-}-$name")
+            else
+              renamed+=("${apks[i]}")
+            fi
+          done
+          apks=("${renamed[@]}")
 
           safe=$(echo "$BRANCH" | sed 's/[^A-Za-z0-9._-]/-/g')
-          tag="build-$safe-$RUN_NUMBER"
+          # The attempt keeps a re-run from clashing with the release its first attempt made.
+          tag="build-$safe-$RUN_NUMBER.$RUN_ATTEMPT"
           gh release create "$tag" "${apks[@]}" --repo "$GITHUB_REPOSITORY" \
-            --prerelease --target "$BUILD_SHA" --title "Build $safe #$RUN_NUMBER" \
+            --prerelease --target "$BUILD_SHA" --title "Build $safe #$RUN_NUMBER.$RUN_ATTEMPT" \
             --notes "Branch \`$BRANCH\`, commit $BUILD_SHA. [Run]($RUN_URL)"
 
-          # Keep only the newest pre-release per branch.
-          gh release list --repo "$GITHUB_REPOSITORY" --limit 200 --json tagName,isPrerelease \
-            --jq ".[] | select(.isPrerelease) | .tagName" \
-            | grep -E "^build-${safe//./\\.}-[0-9]+$" | grep -vx "$tag" \
+          # Keep only the newest pre-release per branch. Tags are build-<branch>-<run> (old) or -<run>.<attempt>. The notes
+          # name the exact branch, because a/b and a-b share a tag prefix.
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq '.[] | select(.prerelease and ((.body // "") | startswith("Branch `" + env.BRANCH + "`,"))) | .tag_name' \
+            | grep -E "^build-${safe//./\\.}-[0-9]+(\.[0-9]+)?$" | grep -vxF "$tag" \
             | while read -r old; do
                 gh release delete "$old" --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag
               done
