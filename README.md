@@ -1,4 +1,4 @@
-# android-ci
+# ci
 
 Shared, manually triggered APK builds for KrishnaDasa-Android repos.
 

@@ -137,6 +137,6 @@ ls "$SDK/platforms" "$SDK/build-tools"
 ## New app repo
 
 1. On GitHub, create the repo from `KrishnaDasa-Android/android-template` ("Use this template").
-2. In android-ci, go to Actions > **Provision repo** > Run workflow, and enter the repo name. This needs the
-   `ORG_ADMIN_TOKEN` secret on android-ci; see the comment in `.github/workflows/provision-repo.yml`. From a computer,
+2. In the `ci` repo, go to Actions > **Provision repo** > Run workflow, and enter the repo name. This needs the
+   `ORG_ADMIN_TOKEN` secret on `ci`; see the comment in `.github/workflows/provision-repo.yml`. From a computer,
    `scripts/set-signing-secrets.sh <keystore-dir> KrishnaDasa-Android/<repo>` does the same.
