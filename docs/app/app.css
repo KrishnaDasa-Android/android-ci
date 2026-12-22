@@ -1,0 +1,39 @@
+:root {
+  color-scheme: light dark;
+  --bg: #f6f8fa; --card: #fff; --line: #d0d7de; --text: #1f2328; --dim: #59636e; --link: #0969da;
+  --go: #1f883d; --bad: #cf222e; --busy: #9a6700;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0d1117; --card: #161b22; --line: #30363d; --text: #e6edf3; --dim: #9198a1; --link: #4493f8;
+    --go: #238636; --bad: #f85149; --busy: #d29922;
+  }
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.5 system-ui, sans-serif; overflow-wrap: anywhere; }
+header, main { max-width: 640px; margin: 0 auto; padding: 12px 16px; }
+header { display: flex; gap: 8px; align-items: center; padding-top: max(12px, env(safe-area-inset-top)); }
+h1 { flex: 1; margin: 0; font-size: 1.4rem; }
+h2 { margin: 0; font-size: 1.15rem; }
+a { color: var(--link); text-decoration: none; }
+small { display: block; color: var(--dim); }
+#status { white-space: pre-line; color: var(--dim); }
+#status:empty, .run:empty { display: none; }
+article, #login { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; margin-bottom: 12px; }
+button, select, input { font: inherit; min-height: 44px; border-radius: 8px; border: 1px solid var(--line); padding: 0 14px; }
+select, input { background: var(--bg); color: var(--text); min-width: 0; }
+button { background: var(--go); border-color: transparent; color: #fff; font-weight: 600; cursor: pointer; }
+button:disabled { opacity: .5; cursor: default; }
+button.quiet { background: transparent; border-color: var(--line); color: var(--text); font-weight: 400; }
+.actions, #token-form { display: flex; gap: 8px; margin-top: 12px; }
+.actions select, #token-form input { flex: 1; }
+.run { margin: 10px 0 0; }
+.run.busy a, .run.busy { color: var(--busy); }
+.run.success a { color: var(--go); }
+.run.failure a, .run.failure { color: var(--bad); }
+ul { list-style: none; margin: 12px 0 0; padding: 0; }
+.releases li, #accounts li { border-top: 1px solid var(--line); padding: 10px 0; }
+#accounts li { display: flex; justify-content: space-between; align-items: center; }
+.apk { display: block; margin-top: 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; }
+.note { color: var(--dim); font-size: .9rem; }
