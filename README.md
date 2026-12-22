@@ -4,7 +4,10 @@ Shared, manually triggered APK builds for KrishnaDasa-Android repos.
 
 - `.github/workflows/build.yml`: the reusable workflow. It reads the JDK and compileSdk from the caller's Gradle
   files, runs unit tests and `assembleDebug` signed with the shared key, then publishes the APK as a
-  pre-release `build-<branch>-<run>`. Older pre-releases from that branch are deleted.
+  pre-release `build-<branch>-<run>.<attempt>`. Older pre-releases from that branch are deleted.
+  Apps need no signing code: the key is passed through AGP's `android.injected.signing.*` properties, and the
+  build fails if any APK ends up with a different certificate. Apps with flavors must set `test-task`
+  (e.g. `testFreeDebugUnitTest`), because Gradle has no `testDebugUnitTest` for them.
 - `templates/build-apk.yml`: the caller workflow. Copy it to `.github/workflows/` in each app repo.
   It runs from the Actions tab, `gh workflow run build-apk.yml --ref <branch>`, or when the `build`
   label is added to a PR.
