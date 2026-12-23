@@ -11,7 +11,7 @@ This is not an Android project, so don't add `.github/workflows/build-apk.yml` h
 - `templates/build-apk.yml`: the caller workflow copied into each app.
 - `scripts/`: `mac-apk.sh`, `connect-app.sh` and their shared `lib.sh`, plus secret and global-rule setup.
 - `docs/app/`: the Builds web app, plain HTML and JS with no build step. GitHub Pages serves `docs/` from `main`.
-- `relay/worker.js`: the Cloudflare Worker that passes the app's GitHub device login through; deployed by hand.
+- `relay/worker.js`: the Cloudflare Worker that finishes the app's GitHub login; deployed by hand.
 - `docs/cloud-setup.md`: the Claude Code cloud environment for Android repos.
 
 ## Rules

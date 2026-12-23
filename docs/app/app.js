@@ -2,8 +2,8 @@
 
 const API = 'https://api.github.com';
 const WORKFLOW = 'build-apk.yml';
-const STORE = 'builds.accounts'; // [{login, token, device}]
-const PENDING = 'builds.pending'; // a device login waiting for approval
+const STORE = 'builds.accounts'; // [{login, token}]
+const STATE = 'builds.state'; // ties GitHub's reply to the login this device started
 const RELAY = document.querySelector('meta[name=relay]').content.replace(/\/$/, '');
 
 const $ = (id) => document.getElementById(id);
@@ -58,7 +58,7 @@ async function findProjects(accounts) {
         seen.get(repo.full_name).push({ repo, token });
       }
     } catch (e) {
-      errors.push(`${login}: ${e.status === 401 ? 'the token expired or was revoked. Add a new one.' : e.message}`);
+      errors.push(`${login}: ${e.status === 401 ? 'the sign-in expired or was revoked. Sign out under Accounts and log in again.' : e.message}`);
     }
   }
 
@@ -66,7 +66,7 @@ async function findProjects(accounts) {
   const projects = [];
   for (let i = 0; i < candidates.length; i += 8) {
     await Promise.all(candidates.slice(i, i + 8).map(async (entries) => {
-      // Two tokens can list the same public repo; use the first that can read its workflows.
+      // Two sign-ins can list the same public repo; use the first that can read its workflows.
       for (const { repo, token } of entries) {
         try {
           await gh(token, `/repos/${repo.full_name}/actions/workflows/${WORKFLOW}`);
@@ -184,7 +184,7 @@ function projectCard({ repo, token }) {
     } catch (e) {
       run.className = 'run failure';
       run.textContent = e.status === 403
-        ? 'Not allowed: the token needs "Actions: Read and write" on this repo.'
+        ? 'Not allowed: your GitHub account needs write access to this repo.'
         : `Can't start the build: ${e.message}`;
       build.disabled = false;
     }
@@ -223,85 +223,37 @@ async function showProjects() {
     $('projects').append(card);
     start();
   }
-  if (!projects.length && !errors.length) errors.push(`No repo with ${WORKFLOW} is visible to these tokens.`);
+  if (!projects.length && !errors.length) errors.push(`No repo with ${WORKFLOW} is visible to this sign-in.`);
   $('status').textContent = errors.join('\n');
 }
 
-// Device login: show a code, then ask until it is approved on GitHub.
-let pollTimer;
-let pollTurn = 0;
-
-async function relay(path, fields = {}) {
-  const res = await fetch(RELAY + path, { method: 'POST', body: new URLSearchParams(fields) });
-  return res.json();
+// Web login: the relay sends the browser to GitHub, which sends it back here with a one-time code.
+function startLogin() {
+  const state = crypto.randomUUID();
+  localStorage.setItem(STATE, state);
+  location.assign(`${RELAY}/login?${new URLSearchParams({ state })}`);
 }
 
-function endDeviceLogin(message = '') {
-  clearTimeout(pollTimer);
-  pollTurn++;
-  localStorage.removeItem(PENDING);
-  $('device-code').hidden = true;
-  $('github-login').hidden = false;
-  $('github-login').disabled = false;
-  $('status').textContent = message;
-}
-
-// Kept in storage because Android may close the app while GitHub is open.
-function awaitApproval(pending) {
-  clearTimeout(pollTimer);
-  const turn = ++pollTurn;
-  localStorage.setItem(PENDING, JSON.stringify(pending));
-  $('github-login').hidden = true;
-  $('device-code').hidden = false;
-  $('user-code').textContent = pending.userCode;
-  $('verify').href = pending.verifyUrl;
-  let interval = pending.interval;
-
-  const poll = async () => {
-    let answer = {};
-    try {
-      answer = await relay('/token', { device_code: pending.deviceCode });
-    } catch { /* offline for a moment: try again */ }
-    if (turn !== pollTurn) return;
-    if (answer.access_token) {
-      try {
-        const { login } = await gh(answer.access_token, '/user');
-        const others = loadAccounts().filter((a) => !(a.device && a.login === login));
-        saveAccounts([...others, { login, token: answer.access_token, device: true }]);
-        endDeviceLogin();
-        return showProjects();
-      } catch (e) {
-        return endDeviceLogin(`Can't sign in: ${e.message}`);
-      }
-    }
-    if (answer.error === 'slow_down') interval = answer.interval || interval + 5;
-    else if (answer.error === 'access_denied') return endDeviceLogin('Login was cancelled on GitHub.');
-    else if (answer.error && answer.error !== 'authorization_pending') return endDeviceLogin(`Login failed (${answer.error}). Try again.`);
-    if (Date.now() > pending.expires) return endDeviceLogin('The code expired. Try again.');
-    pollTimer = setTimeout(poll, interval * 1000);
-  };
-  pollTimer = setTimeout(poll, interval * 1000);
-}
-
-$('github-login').addEventListener('click', async () => {
-  $('github-login').disabled = true;
-  $('status').textContent = '';
+async function finishLogin(reply) {
+  const expected = localStorage.getItem(STATE);
+  localStorage.removeItem(STATE);
+  history.replaceState(null, '', location.pathname);
   try {
-    const code = await relay('/code');
-    if (!code.device_code) throw new Error(code.error_description || code.error || 'no code received');
-    awaitApproval({
-      deviceCode: code.device_code,
-      userCode: code.user_code,
-      verifyUrl: code.verification_uri,
-      interval: code.interval || 5,
-      expires: Date.now() + code.expires_in * 1000,
-    });
+    if (reply.has('error')) throw new Error(reply.get('error_description') || reply.get('error'));
+    if (!expected || reply.get('state') !== expected) throw new Error('This sign-in was not started here. Try again.');
+    showLogin();
+    $('status').textContent = 'Signing in…';
+    const res = await fetch(`${RELAY}/token`, { method: 'POST', body: new URLSearchParams({ code: reply.get('code') }) });
+    const answer = await res.json();
+    if (!answer.access_token) throw new Error(answer.error_description || answer.error || 'GitHub sent no login.');
+    const { login } = await gh(answer.access_token, '/user');
+    saveAccounts([...loadAccounts().filter((a) => a.login !== login), { login, token: answer.access_token }]);
+    await showProjects();
   } catch (e) {
-    endDeviceLogin(`Can't start the login: ${e.message}`);
+    showLogin();
+    $('status').textContent = `Can't sign in: ${e.message}`;
   }
-});
-$('cancel-login').addEventListener('click', () => endDeviceLogin());
-$('copy-code').addEventListener('click', () => navigator.clipboard.writeText($('user-code').textContent));
+}
 
 function showLogin() {
   const accounts = loadAccounts();
@@ -322,42 +274,12 @@ function showLogin() {
   }));
 }
 
-$('token-form').addEventListener('submit', async (event) => {
-  event.preventDefault();
-  const token = $('token').value.trim();
-  $('status').textContent = 'Checking the token…';
-  try {
-    const { login } = await gh(token, '/user');
-    saveAccounts([...loadAccounts().filter((a) => a.token !== token), { login, token }]);
-    $('token').value = '';
-    await showProjects();
-  } catch (e) {
-    $('status').textContent = e.status === 401 ? 'GitHub rejected that token.' : `Can't sign in: ${e.message}`;
-  }
-});
-
-const tokenPage = (owner) => 'https://github.com/settings/personal-access-tokens/new?' + new URLSearchParams({
-  name: `Builds app${owner ? ' (org)' : ''}`,
-  ...(owner && { target_name: owner }),
-  actions: 'write',
-  contents: 'read',
-});
-$('new-org').href = tokenPage('KrishnaDasa-Android');
-$('new-user').href = tokenPage('');
-
+$('github-login').addEventListener('click', startLogin);
 $('account').addEventListener('click', showLogin);
 $('refresh').addEventListener('click', showProjects);
 $('close-login').addEventListener('click', showProjects);
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
-$('device').hidden = !RELAY;
-$('token-login').open = !RELAY;
-
-let pending = null;
-try { pending = JSON.parse(localStorage.getItem(PENDING)); } catch { /* ignore a damaged entry */ }
-if (RELAY && pending && Date.now() < pending.expires) {
-  showLogin();
-  awaitApproval(pending);
-} else {
-  showProjects();
-}
+const reply = new URLSearchParams(location.search);
+if (reply.has('code') || reply.has('error')) finishLogin(reply);
+else showProjects();
