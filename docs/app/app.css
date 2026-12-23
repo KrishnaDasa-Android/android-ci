@@ -21,18 +21,14 @@ small { display: block; color: var(--dim); }
 #status { white-space: pre-line; color: var(--dim); }
 #status:empty, .run:empty { display: none; }
 article, #login { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; margin-bottom: 12px; }
-button, select, input { font: inherit; min-height: 44px; border-radius: 8px; border: 1px solid var(--line); padding: 0 14px; }
-select, input { background: var(--bg); color: var(--text); min-width: 0; }
-button, .button { background: var(--go); border-color: transparent; color: #fff; font-weight: 600; cursor: pointer; }
-.button { display: flex; align-items: center; justify-content: center; flex: 1; min-height: 44px; border-radius: 8px; }
+button, select { font: inherit; min-height: 44px; border-radius: 8px; border: 1px solid var(--line); padding: 0 14px; }
+select { background: var(--bg); color: var(--text); min-width: 0; }
+button { background: var(--go); border-color: transparent; color: #fff; font-weight: 600; cursor: pointer; }
 #github-login { width: 100%; }
-#user-code { font: 700 2rem monospace; letter-spacing: .1em; text-align: center; margin: 8px 0; }
-#cancel-login { width: 100%; margin-top: 8px; }
-summary { cursor: pointer; padding: 12px 0; color: var(--link); }
 button:disabled { opacity: .5; cursor: default; }
 button.quiet { background: transparent; border-color: var(--line); color: var(--text); font-weight: 400; }
-.actions, #token-form { display: flex; gap: 8px; margin-top: 12px; }
-.actions select, #token-form input { flex: 1; }
+.actions { display: flex; gap: 8px; margin-top: 12px; }
+.actions select { flex: 1; }
 .run { margin: 10px 0 0; }
 .run.busy a, .run.busy { color: var(--busy); }
 .run.success a { color: var(--go); }
@@ -41,4 +37,3 @@ ul { list-style: none; margin: 12px 0 0; padding: 0; }
 .releases li, #accounts li { border-top: 1px solid var(--line); padding: 10px 0; }
 #accounts li { display: flex; justify-content: space-between; align-items: center; }
 .apk { display: block; margin-top: 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; }
-.note { color: var(--dim); font-size: .9rem; }

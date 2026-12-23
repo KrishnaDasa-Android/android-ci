@@ -14,13 +14,14 @@ Both run the unit tests first and keep only the newest release of each kind per 
 ## Builds app
 <https://krishnadasa-android.github.io/ci/app/> lists every repo that has `build-apk.yml`, with a **Build APK** button
 and its releases. It is a web page that installs on Android: in Chrome, open it, then menu > **Add to Home screen** >
-**Install**. Sign in with **Log in with GitHub** (once the relay below is set up), or paste a token.
+**Install**. Tap **Log in with GitHub** and sign in on GitHub's page.
 
-To set up the login (once):
-1. [Register an OAuth app](https://github.com/organizations/KrishnaDasa-Android/settings/applications/new): any name,
-   `https://krishnadasa-android.github.io/ci/app/` in both URL fields, **Enable Device Flow** ticked. No client secret.
-2. In your Cloudflare account, create a Worker, replace its code with `relay/worker.js` and add the variable `CLIENT_ID`.
-3. Put the Worker's address in `docs/app/index.html`: the `relay` meta tag and `connect-src`.
+The login needs an OAuth app and a Cloudflare Worker (set up once):
+1. [OAuth app](https://github.com/organizations/KrishnaDasa-Android/settings/applications):
+   `https://krishnadasa-android.github.io/ci/app/` as the callback URL, and **Expire user access tokens** off.
+2. Cloudflare Worker `builds-relay`: the code of `relay/worker.js`, variable `CLIENT_ID` and secret `CLIENT_SECRET`.
+   Enter the client secret in Cloudflare only.
+3. Its address is in `docs/app/index.html`: the `relay` meta tag and `connect-src`.
 
 The login can read and write all your repos (GitHub's `repo` scope). Revoke it in GitHub > Settings > Applications.
 
