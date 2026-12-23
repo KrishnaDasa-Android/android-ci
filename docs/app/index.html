@@ -3,9 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://api.github.com; base-uri 'none'; form-action 'none'">
-<!-- The relay's address (relay/worker.js), for "Log in with GitHub". Also add it to connect-src above. -->
-<meta name="relay" content="">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://api.github.com https://builds-relay.bharat132000.workers.dev; base-uri 'none'; form-action 'none'">
+<!-- The relay's address (relay/worker.js), for "Log in with GitHub". It is also listed in connect-src above. -->
+<meta name="relay" content="https://builds-relay.bharat132000.workers.dev">
 <meta name="referrer" content="no-referrer">
 <meta name="theme-color" content="#0d1117">
 <title>Builds</title>
